@@ -94,7 +94,29 @@ app.get("/students/search", async function (request, response, next) {
     // 3. minScore가 maxScore보다 크면 400으로 응답합니다.
     // 4. 조건에 맞는 학생을 SELECT로 조회합니다.
     // 5. rows를 response.json(rows)로 응답합니다.
-    sendTodo(response, "GET /students/search");
+
+    const minScore = Number(request.query.minScore);
+    const maxScore = Number(request.query.maxScore);
+
+    if (!Number.isInteger(minScore) || !Number.isInteger(maxScore)){
+      response.status(400).json({
+        message: "minScore,maxScore는 숫자여야 합니다.",
+      });
+      return;
+    }
+
+    if (minScore > maxScore){
+      response.status(400).json({
+        message: "minScore는 maxScore보다 작아야 합니다.",
+      });
+      return;
+    }
+
+    const [rows] = await pool.query(
+      "SELECT * FROM students WHERE score BETWEEN ? AND ? ORDER BY score DESC, id ASC", [minScore, maxScore]
+    );
+    response.json(rows);
+
   } catch (error) {
     next(error);
   }
@@ -106,7 +128,10 @@ app.get("/students", async function (request, response, next) {
     // 1. students table에서 id, name, score를 조회합니다.
     // 2. id 오름차순으로 정렬합니다.
     // 3. rows를 response.json(rows)로 응답합니다.
-    sendTodo(response, "GET /students");
+    const [rows] = await pool.query(
+      "SELECT id, name, score FROM students ORDER BY id ASC"
+    )
+    response.json(rows);
   } catch (error) {
     next(error);
   }
@@ -121,7 +146,23 @@ app.post("/students", async function (request, response, next) {
     // 4. result.insertId로 새 학생 id를 확인합니다.
     // 5. findStudentById(id)로 새 학생을 다시 조회합니다.
     // 6. status 201과 함께 새 학생 객체를 응답합니다.
-    sendTodo(response, "POST /students");
+    const studentBody = readStudentBody(request.body)
+
+    if(studentBody === null) {
+      response.status(400).json({
+        message: "name은 1자 이상 50자 이하이고, score는 0부터 100사이의 정수여야 합니다.",
+      });
+      return;
+    }
+
+    const [result] = await pool.query(
+      "INSERT INTO students (name, score) VALUES (?, ?)",
+      [studentBody.name, studentBody.score]
+    );
+
+    const newStudent = await findStudentById(result.insertId);
+    response.status(201).json(newStudent)
+
   } catch (error) {
     next(error);
   }
@@ -131,11 +172,30 @@ app.get("/students/:id", async function (request, response, next) {
   try {
     // TODO:
     // 1. request.params.id를 정수로 바꿉니다.
+    const id = Number(request.params.id);
+
     // 2. 정수가 아니면 400으로 응답합니다.
+    if (!Number.isInteger(id)) {
+      response.status(400).json({
+        message: "id는 숫자여야 합니다.",
+      });
+      return;
+    }
+    
     // 3. findStudentById(id)로 학생을 조회합니다.
     // 4. 학생이 없으면 404로 응답합니다.
+
+    const student = await findStudentById(id);
+    if (student === undefined) {
+      response.status(404).json ({
+        message: "학생을 찾을 수 없습니다."
+      })
+      return;
+    }
+
     // 5. 학생 객체를 응답합니다.
-    sendTodo(response, "GET /students/:id");
+    response.json(student);
+
   } catch (error) {
     next(error);
   }
@@ -144,12 +204,41 @@ app.get("/students/:id", async function (request, response, next) {
 app.patch("/students/:id", async function (request, response, next) {
   try {
     // TODO:
+
     // 1. id를 검사합니다.
+    const id = Number(request.params.id);
+
+    if (!Number.isInteger(id)){
+      response.status(400).json({
+        message: "id는 숫자여야 합니다",
+      });
+      return;
+    }
     // 2. 수정할 학생이 있는지 조회합니다.
+    const currentStudent = await findStudentById(id)
+    if(currentStudent === undefined) {
+      response.status(404).json({
+        message: "학생을 찾을 수 없습니다.",
+      });
+      return;
+    }
     // 3. readStudentBody(request.body)로 body를 검사합니다.
+    const studentBody = readStudentBody(request.body);
+    if (studentBody === null){
+      response.status(400).json({
+        message: "name은 1자 이상 50자 이하 문자열이고, score는 0부터 100사이의 정수여야 합니다.",
+      });
+      return;
+    }
     // 4. UPDATE로 name, score를 수정합니다.
+    await pool.query(
+      "UPDATE students SET name = ?, score = ? WHERE id = ?",
+      [studentBody.name,studentBody.score,id]
+    );
     // 5. 수정된 학생을 다시 조회해서 응답합니다.
-    sendTodo(response, "PATCH /students/:id");
+    const updateStudent = await findStudentById(id)
+    response.json(updateStudent)
+
   } catch (error) {
     next(error);
   }
@@ -159,11 +248,30 @@ app.delete("/students/:id", async function (request, response, next) {
   try {
     // TODO:
     // 1. id를 검사합니다.
+    const id = Number(request.params.id)
+    if (!Number.isInteger(id)){
+      response.status(400).json({
+        message: "id는 숫자여야 합니다.",
+      });
+      return;
+    }
     // 2. 삭제할 학생이 있는지 먼저 조회합니다.
     // 3. 학생이 없으면 404로 응답합니다.
+    const deleteStudent = await findStudentById(id)
+    if(deleteStudent === undefined) {
+      response.status(404).json({
+        message: "학생을 찾을 수 없습니다.",
+      });
+      return;
+    }
     // 4. DELETE로 삭제합니다.
+    await pool.query("DELETE FROM students WHERE id = ?", [id]);
     // 5. 삭제 메시지와 삭제된 학생 객체를 응답합니다.
-    sendTodo(response, "DELETE /students/:id");
+    response.json({
+      message: "학생을 삭제했습니다.",
+      student: deleteStudent,
+    });
+
   } catch (error) {
     next(error);
   }
